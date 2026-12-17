@@ -18,9 +18,7 @@ from fastapi.security import OAuth2PasswordBearer
 
 import db
 
-# ---------------------------------------------------------------------------
 # CONFIGURAÇÃO
-# ---------------------------------------------------------------------------
 
 SECRET_KEY = os.getenv("SECRET_KEY", "chave_secreta_desenvolvimento_2026")
 ALGORITHM = "HS256"
@@ -33,9 +31,8 @@ _HASH_FALSO = bcrypt.hashpw(
 ).decode("utf-8")
 
 
-# ---------------------------------------------------------------------------
+
 # SENHAS
-# ---------------------------------------------------------------------------
 
 def hash_senha(senha: str) -> str:
     """Gera o salt e devolve o hash bcrypt da senha, em UTF-8."""
@@ -52,9 +49,8 @@ def verificar_senha(senha: str, hash_salvo: str) -> bool:
         return False
 
 
-# ---------------------------------------------------------------------------
+
 # TOKEN JWT
-# ---------------------------------------------------------------------------
 
 def criar_token(id_usuario: int, papel: str) -> tuple[str, int]:
     """Gera um token JWT assinado para o usuário informado.
@@ -76,9 +72,8 @@ def criar_token(id_usuario: int, papel: str) -> tuple[str, int]:
     return token, tempo_em_segundos
 
 
-# ---------------------------------------------------------------------------
+
 # DEPENDÊNCIA DE AUTENTICAÇÃO
-# ---------------------------------------------------------------------------
 
 _CREDENCIAIS_INVALIDAS = HTTPException(
     status_code=status.HTTP_401_UNAUTHORIZED,

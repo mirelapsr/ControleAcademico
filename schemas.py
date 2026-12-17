@@ -1,40 +1,117 @@
-"""
-schemas.py — CAMADA DE VALIDAÇÃO
-=================================
-Contratos de entrada/saída da API (Pydantic). 
-"""
-
+import re
 from datetime import date, datetime
 from decimal import Decimal
 from enum import Enum
 from typing import Optional
 
-from pydantic import BaseModel, EmailStr, Field, ConfigDict
+from pydantic import BaseModel, ConfigDict, EmailStr, Field, field_validator
 from pydantic.alias_generators import to_camel
 
 
-# ---------------------------------------------------------------------------
-# CONFIGURAÇÃO BASE
-# ---------------------------------------------------------------------------
+def validar_e_limpar_cpf(valor: Optional[str]) -> Optional[str]:
+    if not valor:
+        return None
+    digitos = re.sub(r"\D", "", valor)
+    if not digitos:
+        return None
+    if len(digitos) != 11:
+        raise ValueError("O CPF deve conter exatamente 11 dígitos numéricos.")
+    if digitos == digitos[0] * 11:
+        raise ValueError("CPF inválido: sequência de dígitos repetidos.")
+
+    soma = sum(int(digitos[i]) * (10 - i) for i in range(9))
+    resto = (soma * 10) % 11
+    d1 = 0 if resto == 10 else resto
+    if d1 != int(digitos[9]):
+        raise ValueError("CPF inválido: primeiro dígito verificador incorreto.")
+
+    soma = sum(int(digitos[i]) * (11 - i) for i in range(10))
+    resto = (soma * 10) % 11
+    d2 = 0 if resto == 10 else resto
+    if d2 != int(digitos[10]):
+        raise ValueError("CPF inválido: segundo dígito verificador incorreto.")
+
+    return digitos
+
+
+def validar_e_limpar_cnpj(valor: Optional[str]) -> Optional[str]:
+    if not valor:
+        return None
+    digitos = re.sub(r"\D", "", valor)
+    if not digitos:
+        return None
+    if len(digitos) != 14:
+        raise ValueError("O CNPJ deve conter exatamente 14 dígitos numéricos.")
+    if digitos == digitos[0] * 14:
+        raise ValueError("CNPJ inválido: sequência de dígitos repetidos.")
+
+    pesos1 = [5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    soma = sum(int(digitos[i]) * pesos1[i] for i in range(12))
+    resto = soma % 11
+    d1 = 0 if resto < 2 else 11 - resto
+    if d1 != int(digitos[12]):
+        raise ValueError("CNPJ inválido: primeiro dígito verificador incorreto.")
+
+    pesos2 = [6, 5, 4, 3, 2, 9, 8, 7, 6, 5, 4, 3, 2]
+    soma = sum(int(digitos[i]) * pesos2[i] for i in range(13))
+    resto = soma % 11
+    d2 = 0 if resto < 2 else 11 - resto
+    if d2 != int(digitos[13]):
+        raise ValueError("CNPJ inválido: segundo dígito verificador incorreto.")
+
+    return digitos
+
+
+def validar_e_limpar_cep(valor: Optional[str]) -> Optional[str]:
+    if not valor:
+        return None
+    digitos = re.sub(r"\D", "", valor)
+    if not digitos:
+        return None
+    if len(digitos) != 8:
+        raise ValueError("O CEP deve conter exatamente 8 dígitos numéricos.")
+    return digitos
+
+
+def validar_e_limpar_telefone(valor: Optional[str]) -> Optional[str]:
+    if not valor:
+        return None
+    digitos = re.sub(r"\D", "", valor)
+    if not digitos:
+        return None
+    if len(digitos) not in (10, 11):
+        raise ValueError("Telefone inválido: informe o DDD e o número (10 ou 11 dígitos).")
+    ddd = int(digitos[:2])
+    if ddd < 11 or ddd > 99:
+        raise ValueError("DDD de telefone inválido.")
+    if len(digitos) == 11 and digitos[2] != "9":
+        raise ValueError("Celular de 11 dígitos deve iniciar com o dígito 9 após o DDD.")
+    return digitos
+
+
+def validar_e_limpar_inep(valor: Optional[str]) -> Optional[str]:
+    if not valor:
+        return None
+    digitos = re.sub(r"\D", "", valor)
+    if not digitos:
+        return None
+    if len(digitos) != 8:
+        raise ValueError("O código INEP deve conter exatamente 8 dígitos numéricos.")
+    return digitos
+
+
 class ApiModel(BaseModel):
     model_config = ConfigDict(
         alias_generator=to_camel,
         populate_by_name=True,
-        from_attributes=True
+        from_attributes=True,
     )
 
 
 class AuditoriaSaida(ApiModel):
-    """Campos de auditoria devolvidos pela API. Opcionais de propósito: um
-    registro legado (ou uma tabela ainda sem a migração 001) não derruba o
-    response_model com erro de validação."""
     criado_em: Optional[datetime] = None
     atualizado_em: Optional[datetime] = None
 
-
-# ---------------------------------------------------------------------------
-# ENUMs (espelham os ENUM do Academic.sql)
-# ---------------------------------------------------------------------------
 
 class TurnoEnum(str, Enum):
     manha = "Manha"
@@ -101,37 +178,59 @@ class SituacaoBoletoEnum(str, Enum):
     cancelado = "Cancelado"
 
 
-# ---------------------------------------------------------------------------
-# ESCOLA
-# ---------------------------------------------------------------------------
-
 class EscolaEntrada(ApiModel):
-    nome_escola: str = Field(..., max_length=150)
+    nome_escola: str = Field(..., min_length=2, max_length=150)
     codigo_inep: Optional[str] = Field(None, max_length=8)
-    cnpj: Optional[str] = Field(None, max_length=14)
+    cnpj: Optional[str] = Field(None, max_length=18)
     rede_ensino: Optional[str] = Field(None, max_length=50)
     endereco_escola: Optional[str] = Field(None, max_length=200)
-    telefone_escola: Optional[str] = Field(None, max_length=13)
+    telefone_escola: Optional[str] = Field(None, max_length=20)
     email_escola: Optional[EmailStr] = None
+
+    @field_validator("codigo_inep", mode="before")
+    @classmethod
+    def validar_inep(cls, v):
+        return validar_e_limpar_inep(v)
+
+    @field_validator("cnpj", mode="before")
+    @classmethod
+    def validar_cnpj(cls, v):
+        return validar_e_limpar_cnpj(v)
+
+    @field_validator("telefone_escola", mode="before")
+    @classmethod
+    def validar_telefone(cls, v):
+        return validar_e_limpar_telefone(v)
 
 
 class EscolaAtualizacao(ApiModel):
-    nome_escola: Optional[str] = Field(None, max_length=150)
+    nome_escola: Optional[str] = Field(None, min_length=2, max_length=150)
     codigo_inep: Optional[str] = Field(None, max_length=8)
-    cnpj: Optional[str] = Field(None, max_length=14)
+    cnpj: Optional[str] = Field(None, max_length=18)
     rede_ensino: Optional[str] = Field(None, max_length=50)
     endereco_escola: Optional[str] = Field(None, max_length=200)
-    telefone_escola: Optional[str] = Field(None, max_length=13)
+    telefone_escola: Optional[str] = Field(None, max_length=20)
     email_escola: Optional[EmailStr] = None
+
+    @field_validator("codigo_inep", mode="before")
+    @classmethod
+    def validar_inep(cls, v):
+        return validar_e_limpar_inep(v)
+
+    @field_validator("cnpj", mode="before")
+    @classmethod
+    def validar_cnpj(cls, v):
+        return validar_e_limpar_cnpj(v)
+
+    @field_validator("telefone_escola", mode="before")
+    @classmethod
+    def validar_telefone(cls, v):
+        return validar_e_limpar_telefone(v)
 
 
 class EscolaSaida(EscolaEntrada, AuditoriaSaida):
     id_escola: int
 
-
-# ---------------------------------------------------------------------------
-# PERIODO
-# ---------------------------------------------------------------------------
 
 class PeriodoEntrada(ApiModel):
     ano: int = Field(..., ge=2000, le=2100)
@@ -139,6 +238,14 @@ class PeriodoEntrada(ApiModel):
     data_inicio: date
     data_fim: date
     situacao: SituacaoPeriodoEnum = SituacaoPeriodoEnum.ativo
+
+    @field_validator("data_fim")
+    @classmethod
+    def validar_datas(cls, v: date, info):
+        inicio = info.data.get("data_inicio")
+        if inicio and v < inicio:
+            raise ValueError("A data de término não pode ser anterior à data de início.")
+        return v
 
 
 class PeriodoAtualizacao(ApiModel):
@@ -152,10 +259,6 @@ class PeriodoAtualizacao(ApiModel):
 class PeriodoSaida(PeriodoEntrada, AuditoriaSaida):
     id_periodo: int
 
-
-# ---------------------------------------------------------------------------
-# MATERIA
-# ---------------------------------------------------------------------------
 
 class MateriaEntrada(ApiModel):
     nome_materia: str = Field(..., max_length=80)
@@ -171,67 +274,115 @@ class MateriaSaida(MateriaEntrada, AuditoriaSaida):
     id_materia: int
 
 
-# ---------------------------------------------------------------------------
-# RESPONSAVEL
-# ---------------------------------------------------------------------------
-
 class ResponsavelEntrada(ApiModel):
-    nome_resp: str = Field(..., max_length=100)
-    cpf_resp: Optional[str] = Field(None, max_length=11)
-    telefone_resp: Optional[str] = Field(None, max_length=13)
+    nome_resp: str = Field(..., min_length=2, max_length=100)
+    cpf_resp: Optional[str] = Field(None, max_length=14)
+    telefone_resp: Optional[str] = Field(None, max_length=20)
     email_resp: Optional[EmailStr] = None
-    cep_resp: Optional[str] = Field(None, max_length=8)
+    cep_resp: Optional[str] = Field(None, max_length=9)
     endereco_resp: Optional[str] = Field(None, max_length=200)
+
+    @field_validator("cpf_resp", mode="before")
+    @classmethod
+    def validar_cpf(cls, v):
+        return validar_e_limpar_cpf(v)
+
+    @field_validator("cep_resp", mode="before")
+    @classmethod
+    def validar_cep(cls, v):
+        return validar_e_limpar_cep(v)
+
+    @field_validator("telefone_resp", mode="before")
+    @classmethod
+    def validar_telefone(cls, v):
+        return validar_e_limpar_telefone(v)
 
 
 class ResponsavelAtualizacao(ApiModel):
-    nome_resp: Optional[str] = Field(None, max_length=100)
-    cpf_resp: Optional[str] = Field(None, max_length=11)
-    telefone_resp: Optional[str] = Field(None, max_length=13)
+    nome_resp: Optional[str] = Field(None, min_length=2, max_length=100)
+    cpf_resp: Optional[str] = Field(None, max_length=14)
+    telefone_resp: Optional[str] = Field(None, max_length=20)
     email_resp: Optional[EmailStr] = None
-    cep_resp: Optional[str] = Field(None, max_length=8)
+    cep_resp: Optional[str] = Field(None, max_length=9)
     endereco_resp: Optional[str] = Field(None, max_length=200)
+
+    @field_validator("cpf_resp", mode="before")
+    @classmethod
+    def validar_cpf(cls, v):
+        return validar_e_limpar_cpf(v)
+
+    @field_validator("cep_resp", mode="before")
+    @classmethod
+    def validar_cep(cls, v):
+        return validar_e_limpar_cep(v)
+
+    @field_validator("telefone_resp", mode="before")
+    @classmethod
+    def validar_telefone(cls, v):
+        return validar_e_limpar_telefone(v)
 
 
 class ResponsavelSaida(ResponsavelEntrada, AuditoriaSaida):
     id_responsavel: int
 
 
-# ---------------------------------------------------------------------------
-# ALUNO
-# ---------------------------------------------------------------------------
-
 class AlunoEntrada(ApiModel):
     numero_matricula: str = Field(..., max_length=20)
-    nome_aluno: str = Field(..., max_length=100)
+    nome_aluno: str = Field(..., min_length=2, max_length=100)
     data_nascimento: date
-    cpf_aluno: Optional[str] = Field(None, max_length=11)
-    telefone_aluno: Optional[str] = Field(None, max_length=13)
+    cpf_aluno: Optional[str] = Field(None, max_length=14)
+    telefone_aluno: Optional[str] = Field(None, max_length=20)
     email_aluno: Optional[EmailStr] = None
-    cep_aluno: Optional[str] = Field(None, max_length=8)
+    cep_aluno: Optional[str] = Field(None, max_length=9)
     endereco_aluno: Optional[str] = Field(None, max_length=200)
     situacao: SituacaoAlunoEnum = SituacaoAlunoEnum.ativo
+
+    @field_validator("cpf_aluno", mode="before")
+    @classmethod
+    def validar_cpf(cls, v):
+        return validar_e_limpar_cpf(v)
+
+    @field_validator("cep_aluno", mode="before")
+    @classmethod
+    def validar_cep(cls, v):
+        return validar_e_limpar_cep(v)
+
+    @field_validator("telefone_aluno", mode="before")
+    @classmethod
+    def validar_telefone(cls, v):
+        return validar_e_limpar_telefone(v)
 
 
 class AlunoAtualizacao(ApiModel):
     numero_matricula: Optional[str] = Field(None, max_length=20)
-    nome_aluno: Optional[str] = Field(None, max_length=100)
+    nome_aluno: Optional[str] = Field(None, min_length=2, max_length=100)
     data_nascimento: Optional[date] = None
-    cpf_aluno: Optional[str] = Field(None, max_length=11)
-    telefone_aluno: Optional[str] = Field(None, max_length=13)
+    cpf_aluno: Optional[str] = Field(None, max_length=14)
+    telefone_aluno: Optional[str] = Field(None, max_length=20)
     email_aluno: Optional[EmailStr] = None
-    cep_aluno: Optional[str] = Field(None, max_length=8)
+    cep_aluno: Optional[str] = Field(None, max_length=9)
     endereco_aluno: Optional[str] = Field(None, max_length=200)
     situacao: Optional[SituacaoAlunoEnum] = None
+
+    @field_validator("cpf_aluno", mode="before")
+    @classmethod
+    def validar_cpf(cls, v):
+        return validar_e_limpar_cpf(v)
+
+    @field_validator("cep_aluno", mode="before")
+    @classmethod
+    def validar_cep(cls, v):
+        return validar_e_limpar_cep(v)
+
+    @field_validator("telefone_aluno", mode="before")
+    @classmethod
+    def validar_telefone(cls, v):
+        return validar_e_limpar_telefone(v)
 
 
 class AlunoSaida(AlunoEntrada, AuditoriaSaida):
     id_aluno: int
 
-
-# ---------------------------------------------------------------------------
-# TURMA
-# ---------------------------------------------------------------------------
 
 class TurmaEntrada(ApiModel):
     nome_turma: str = Field(..., max_length=30)
@@ -255,39 +406,61 @@ class TurmaSaida(TurmaEntrada, AuditoriaSaida):
     id_turma: int
 
 
-# ---------------------------------------------------------------------------
-# PROFESSOR
-# ---------------------------------------------------------------------------
-
 class ProfessorEntrada(ApiModel):
-    nome_prof: str = Field(..., max_length=100)
-    cpf_prof: Optional[str] = Field(None, max_length=11)
-    telefone_prof: Optional[str] = Field(None, max_length=13)
+    nome_prof: str = Field(..., min_length=2, max_length=100)
+    cpf_prof: Optional[str] = Field(None, max_length=14)
+    telefone_prof: Optional[str] = Field(None, max_length=20)
     email_prof: Optional[EmailStr] = None
-    cep_prof: Optional[str] = Field(None, max_length=8)
+    cep_prof: Optional[str] = Field(None, max_length=9)
     endereco_prof: Optional[str] = Field(None, max_length=200)
     situacao: SituacaoProfessorEnum = SituacaoProfessorEnum.ativo
     escola_id: int
 
+    @field_validator("cpf_prof", mode="before")
+    @classmethod
+    def validar_cpf(cls, v):
+        return validar_e_limpar_cpf(v)
+
+    @field_validator("cep_prof", mode="before")
+    @classmethod
+    def validar_cep(cls, v):
+        return validar_e_limpar_cep(v)
+
+    @field_validator("telefone_prof", mode="before")
+    @classmethod
+    def validar_telefone(cls, v):
+        return validar_e_limpar_telefone(v)
+
 
 class ProfessorAtualizacao(ApiModel):
-    nome_prof: Optional[str] = Field(None, max_length=100)
-    cpf_prof: Optional[str] = Field(None, max_length=11)
-    telefone_prof: Optional[str] = Field(None, max_length=13)
+    nome_prof: Optional[str] = Field(None, min_length=2, max_length=100)
+    cpf_prof: Optional[str] = Field(None, max_length=14)
+    telefone_prof: Optional[str] = Field(None, max_length=20)
     email_prof: Optional[EmailStr] = None
-    cep_prof: Optional[str] = Field(None, max_length=8)
+    cep_prof: Optional[str] = Field(None, max_length=9)
     endereco_prof: Optional[str] = Field(None, max_length=200)
     situacao: Optional[SituacaoProfessorEnum] = None
     escola_id: Optional[int] = None
+
+    @field_validator("cpf_prof", mode="before")
+    @classmethod
+    def validar_cpf(cls, v):
+        return validar_e_limpar_cpf(v)
+
+    @field_validator("cep_prof", mode="before")
+    @classmethod
+    def validar_cep(cls, v):
+        return validar_e_limpar_cep(v)
+
+    @field_validator("telefone_prof", mode="before")
+    @classmethod
+    def validar_telefone(cls, v):
+        return validar_e_limpar_telefone(v)
 
 
 class ProfessorSaida(ProfessorEntrada, AuditoriaSaida):
     id_professor: int
 
-
-# ---------------------------------------------------------------------------
-# MATRICULA
-# ---------------------------------------------------------------------------
 
 class MatriculaEntrada(ApiModel):
     aluno_id: int
@@ -307,10 +480,6 @@ class MatriculaSaida(MatriculaEntrada, AuditoriaSaida):
     id_matricula: int
 
 
-# ---------------------------------------------------------------------------
-# ALUNORESPONSAVEL (vínculo aluno <-> responsável)
-# ---------------------------------------------------------------------------
-
 class VinculoResponsavelEntrada(ApiModel):
     tipo_responsavel: TipoResponsavelEnum
     responsavel_financeiro: bool = False
@@ -322,10 +491,6 @@ class VinculoResponsavelSaida(AuditoriaSaida):
     tipo_responsavel: TipoResponsavelEnum
     responsavel_financeiro: bool
 
-
-# ===========================================================================
-# GRADE CURRICULAR
-# ===========================================================================
 
 class GradeCurricularEntrada(ApiModel):
     turma_id: int
@@ -344,10 +509,6 @@ class GradeCurricularAtualizacao(ApiModel):
 class GradeCurricularSaida(GradeCurricularEntrada, AuditoriaSaida):
     id_grade: int
 
-
-# ---------------------------------------------------------------------------
-# AVALIACAO
-# ---------------------------------------------------------------------------
 
 class AvaliacaoEntrada(ApiModel):
     grade_id: int
@@ -371,10 +532,6 @@ class AvaliacaoSaida(AvaliacaoEntrada, AuditoriaSaida):
     id_avaliacao: int
 
 
-# ---------------------------------------------------------------------------
-# NOTA
-# ---------------------------------------------------------------------------
-
 class NotaEntrada(ApiModel):
     avaliacao_id: int
     aluno_id: int
@@ -390,10 +547,6 @@ class NotaAtualizacao(ApiModel):
 class NotaSaida(NotaEntrada, AuditoriaSaida):
     id_nota: int
 
-
-# ---------------------------------------------------------------------------
-# FREQUENCIA
-# ---------------------------------------------------------------------------
 
 class FrequenciaEntrada(ApiModel):
     grade_id: int
@@ -413,10 +566,6 @@ class FrequenciaSaida(FrequenciaEntrada, AuditoriaSaida):
     id_frequencia: int
 
 
-# ---------------------------------------------------------------------------
-# BOLETIM
-# ---------------------------------------------------------------------------
-
 class BoletimEntrada(ApiModel):
     aluno_id: int
     periodo_id: int
@@ -434,10 +583,6 @@ class BoletimSaida(BoletimEntrada, AuditoriaSaida):
     id_boletim: int
 
 
-# ---------------------------------------------------------------------------
-# BOLETO
-# ---------------------------------------------------------------------------
-
 class BoletoEntrada(ApiModel):
     numero_boleto: str = Field(..., max_length=50)
     aluno_id: int
@@ -445,6 +590,14 @@ class BoletoEntrada(ApiModel):
     valor_mensalidade: Decimal = Field(..., gt=0)
     data_vencimento: date
     situacao: SituacaoBoletoEnum = SituacaoBoletoEnum.pendente
+
+    @field_validator("competencia")
+    @classmethod
+    def validar_competencia(cls, v: str):
+        padrao = r"^\d{4}-(0[1-9]|1[0-2])$"
+        if not re.match(padrao, v):
+            raise ValueError("A competência deve estar no formato AAAA-MM (com mês válido entre 01 e 12).")
+        return v
 
 
 class BoletoAtualizacao(ApiModel):
@@ -463,15 +616,7 @@ class BoletoSaida(AuditoriaSaida):
     situacao: SituacaoBoletoEnum
 
 
-# ---------------------------------------------------------------------------
-# AUTENTICACAO
-# ---------------------------------------------------------------------------
-
 class TokenSaida(BaseModel):
-    """Herda de BaseModel puro (não de ApiModel) para preservar os nomes
-    exatos access_token / token_type / expires_in em snake_case, exigidos
-    pelo padrão OAuth2 — o alias_generator para camelCase quebraria o
-    contrato esperado por clientes OAuth2 (ex.: Swagger 'Authorize')."""
     access_token: str
     token_type: str = "bearer"
     expires_in: int
